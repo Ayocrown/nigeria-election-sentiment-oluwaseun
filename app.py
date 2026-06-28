@@ -3,16 +3,35 @@ import pandas as pd
 import plotly.express as px
 from datetime import datetime, timedelta
 import re
-import json
 from nltk.sentiment.vader import SentimentIntensityAnalyzer
 from nltk.tokenize import word_tokenize
 from nltk.corpus import stopwords
-
-# Download NLTK data (runs once)
 import nltk
-nltk.download('vader_lexicon', quiet=True)
-nltk.download('stopwords', quiet=True)
-nltk.download('punkt', quiet=True)
+
+# ========== DOWNLOAD NLTK DATA ==========
+@st.cache_resource
+def download_nltk_data():
+    try:
+        nltk.data.find('tokenizers/punkt')
+    except LookupError:
+        nltk.download('punkt', quiet=True)
+    
+    try:
+        nltk.data.find('tokenizers/punkt_tab')
+    except LookupError:
+        nltk.download('punkt_tab', quiet=True)
+    
+    try:
+        nltk.data.find('corpora/stopwords')
+    except LookupError:
+        nltk.download('stopwords', quiet=True)
+    
+    try:
+        nltk.data.find('sentiment/vader_lexicon')
+    except LookupError:
+        nltk.download('vader_lexicon', quiet=True)
+
+download_nltk_data()
 
 # ========== PREPROCESSOR ==========
 class Preprocessor:
@@ -35,6 +54,8 @@ class Preprocessor:
         self.stop_words = set(stopwords.words('english')).union({"rt", "amp"})
     
     def preprocess(self, raw_text):
+        if not isinstance(raw_text, str):
+            return ""
         text = re.sub(r'http\S+', '', raw_text)
         text = re.sub(r'@\w+', '', text)
         text = text.lower()
@@ -44,7 +65,11 @@ class Preprocessor:
                 words[i] = self.pidgin[word]['english']
         text = ' '.join(words)
         text = re.sub(r'[^a-zA-Z0-9\s]', '', text)
-        tokens = word_tokenize(text)
+        try:
+            tokens = word_tokenize(text)
+        except:
+            # Fallback: simple split if tokenizer fails
+            tokens = text.split()
         tokens = [t for t in tokens if t not in self.stop_words and len(t) > 1]
         return ' '.join(tokens)
 
@@ -52,7 +77,6 @@ class Preprocessor:
 class EnhancedVADER:
     def __init__(self):
         self.analyzer = SentimentIntensityAnalyzer()
-        # Add custom Pidgin scores
         self.analyzer.lexicon.update({
             "wahala": -0.6, "yeye": -0.8, "sabi": 0.0, "abeg": 0.0,
             "chop": -0.5, "obidient": 0.7, "jagaban": 0.3, "gbas": 0.5,
@@ -61,6 +85,8 @@ class EnhancedVADER:
         })
     
     def classify(self, text):
+        if not isinstance(text, str) or text.strip() == "":
+            return "Neutral"
         scores = self.analyzer.polarity_scores(text)
         compound = scores['compound']
         if compound >= 0.05:
@@ -73,7 +99,6 @@ class EnhancedVADER:
 # ========== LOAD SAMPLE DATA ==========
 @st.cache_data
 def load_data():
-    # Nigerian election tweets (simulated dataset)
     data = {
         "text": [
             "APC has failed the youth. Very disappointing.",
@@ -109,11 +134,8 @@ def load_data():
         ]
     }
     df = pd.DataFrame(data)
-    
-    # Add dates (simulated over election period)
     base_date = datetime(2023, 2, 25)
     df['created_at'] = [base_date + timedelta(days=i % 7) for i in range(len(df))]
-    
     return df
 
 # ========== MAIN DASHBOARD ==========
@@ -145,7 +167,6 @@ col4.metric("Neutral", f"{neu_pct:.1f}%")
 col_left, col_right = st.columns(2)
 
 with col_left:
-    # Pie chart
     pie_data = df['sentiment'].value_counts().reset_index()
     pie_data.columns = ['sentiment', 'count']
     fig1 = px.pie(pie_data, values='count', names='sentiment', 
@@ -155,7 +176,6 @@ with col_left:
     st.plotly_chart(fig1, use_container_width=True)
 
 with col_right:
-    # Bar chart
     bar_data = df['sentiment'].value_counts().reset_index()
     bar_data.columns = ['sentiment', 'count']
     fig2 = px.bar(bar_data, x='sentiment', y='count', 
@@ -186,7 +206,6 @@ if user_input:
     cleaned = pre.preprocess(user_input)
     sentiment = clf.classify(cleaned)
     
-    # Display result with colour
     if sentiment == "Positive":
         st.success(f"✅ Sentiment: {sentiment}")
     elif sentiment == "Negative":
@@ -196,6 +215,5 @@ if user_input:
     
     st.caption(f"Cleaned text: {cleaned}")
 
-# ========== FOOTER ==========
 st.markdown("---")
 st.caption("Developed for BSc Thesis: Social Media Sentiment Analysis for Nigerian Elections")
